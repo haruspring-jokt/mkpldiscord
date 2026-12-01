@@ -55,10 +55,39 @@ class LeagueBot(commands.Bot):
 
         # リマインダーや定期ジョブ用のバックグラウンドスケジューラ
         # NOTE: start() はイベントループが動作中の on_ready で呼び出す
-        self.scheduler = AsyncIOScheduler(timezone="Asia/Tokyo")
+        self.scheduler = AsyncIOScheduler(
+            timezone="Asia/Tokyo",
+            job_defaults={
+                "coalesce": True,
+                "misfire_grace_time": self._get_job_misfire_grace_time(),
+            },
+        )
         self._scheduler_started = False
         self._jobs_registered = False
         self.ready_event = asyncio.Event()
+
+    def _get_job_misfire_grace_time(self) -> int:
+        """ジョブの misfire_grace_time を環境変数から取得する。"""
+        raw_value = os.getenv("JOB_MISFIRE_GRACE_SECONDS", "300").strip()
+        try:
+            grace_time = int(raw_value)
+            if grace_time < 0:
+                raise ValueError(raw_value)
+            return grace_time
+        except ValueError:
+            print(
+                f"[SCHED] invalid JOB_MISFIRE_GRACE_SECONDS '{raw_value}', fallback 300"
+            )
+            return 300
+
+    def _add_scheduled_job(self, func, trigger: str, **kwargs) -> None:
+        """共通の APScheduler 設定を適用してジョブを登録する。"""
+        job_kwargs = {
+            "misfire_grace_time": self._get_job_misfire_grace_time(),
+            "coalesce": True,
+        }
+        job_kwargs.update(kwargs)
+        self.scheduler.add_job(func, trigger, **job_kwargs)
 
     def load_club_data(self) -> tuple[dict[str, str], dict[str, str]]:
         """`data/club.json` からエイリアス→ロール名、エイリアス→CID のマッピングを読み込みます。"""
@@ -183,7 +212,7 @@ class LeagueBot(commands.Bot):
             if not enabled:
                 print(f"[REMINDER] disabled: {prefix}")
                 continue
-            self.scheduler.add_job(
+            self._add_scheduled_job(
                 job_method,
                 "cron",
                 id=prefix,
@@ -212,7 +241,7 @@ class LeagueBot(commands.Bot):
             print(f"[DAILY-BATCH] invalid DAILY_BATCH_TIME '{raw_time}', fallback 0700")
             hour, minute = 7, 0
 
-        self.scheduler.add_job(
+        self._add_scheduled_job(
             self.send_daily_batch_job,
             "cron",
             id="daily_batch",
@@ -269,7 +298,7 @@ class LeagueBot(commands.Bot):
             )
             day, hour, minute = 1, 7, 0
 
-        self.scheduler.add_job(
+        self._add_scheduled_job(
             self.send_game_channel_create_batch_job,
             "cron",
             id="game_channel_create_batch",
