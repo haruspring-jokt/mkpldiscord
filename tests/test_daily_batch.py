@@ -114,6 +114,22 @@ class DailyBatchTests(unittest.TestCase):
         self.assertIn("スタメンが3人vs4人の特別ルール", message)
         self.assertIn("https://example.com/form", message)
 
+    def test_add_scheduled_job_sets_misfire_grace_and_coalesce(self):
+        bot = LeagueBot.__new__(LeagueBot)
+        bot.scheduler = mock.Mock()
+        with mock.patch.dict(os.environ, {"JOB_MISFIRE_GRACE_SECONDS": "120"}, clear=False):
+            bot._add_scheduled_job("job_func", "cron", id="daily_batch", hour=9, minute=0)
+
+        bot.scheduler.add_job.assert_called_once_with(
+            "job_func",
+            "cron",
+            id="daily_batch",
+            hour=9,
+            minute=0,
+            misfire_grace_time=120,
+            coalesce=True,
+        )
+
     def test_build_bot_log_content_for_batch_success_and_error(self):
         bot = LeagueBot.__new__(LeagueBot)
         success_text = bot._build_log_content(
